@@ -1,37 +1,72 @@
-const Koa = require("koa")
-const app = new Koa()
-const { addAliases } = require("module-alias")
-addAliases({
-    "@":__dirname
-})
-const json = require("koa-json") //将http响应数据转换为json模块
-const bodyParser = require("koa-bodyparser")  //解析http请求消息体
-const cors = require("@koa/cors")
-const koaredis = require("ioredis") 
-const responseHandler = require('@/config/result')
-const errorHandler = require('@/config/errorHandler')
-const static = require("koa-static") //提供静态文件中间件
-const path = require("path")
+const fs = require("fs");
+const path = require("path");
+const Koa = require("koa");
+const cors = require("@koa/cors");
+const json = require("koa-json");
+const bodyParser = require("koa-bodyparser");
+const koaStatic = require("koa-static");
+const Redis = require("ioredis");
+const { addAliases } = require("module-alias");
 
+const config = require("./config/default");
 
+addAliases({ "@": __dirname });
 
-app.use(json());
-app.use(bodyParser());
-app.use(cors());
-app.use(responseHandler)
-app.use(errorHandler)
-app.use(static(path.join(__dirname)))
-const redisClient = new koaredis({
-    port: 6379,
-    host: "127.0.0.1"    
-})
-app.use(async (ctx, next)=>{
-    ctx.redis = redisClient
-    await next()
-})
-app.listen(7000, () => {
-    console.log('Server running on port 7000');
+const responseHandler = require("@/config/result");
+const errorHandler = require("@/config/errorHandler");
+const rateLimit = require("@/config/rateLimit");
+const router = require("@/router");
+
+const app = new Koa();
+app.proxy = config.env.trustProxy;
+
+fs.mkdirSync(config.env.uploadDir, { recursive: true });
+
+const redisClient = new Redis(config.redis.url, {
+    maxRetriesPerRequest: 2,
+    enableOfflineQueue: false,
 });
-const router = require("@/router")
+
+redisClient.on("error", (error) => {
+    console.error("Redis 连接异常：", error.message);
+});
+
+app.use(responseHandler);
+app.use(errorHandler);
+app.use(json());
+app.use(bodyParser({ jsonLimit: "1mb", formLimit: "1mb" }));
+app.use(cors({
+    origin: (ctx) => {
+        const origin = ctx.get("Origin");
+        if (!origin) {
+            return "";
+        }
+        return config.env.corsOrigins.includes(origin) ? origin : "";
+    },
+    allowMethods: ["GET", "POST", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Admin-Api-Key"],
+    maxAge: 600,
+}));
+app.use(rateLimit);
+app.use(koaStatic(path.join(__dirname, "public"), { index: false }));
+app.use(async (ctx, next) => {
+    ctx.redis = redisClient;
+    await next();
+});
 app.use(router.routes()).use(router.allowedMethods());
-console.log("端口已启动!")
+
+const server = app.listen(config.env.port, config.env.host, () => {
+    console.log(`服务已启动：http://${config.env.host}:${config.env.port}`);
+});
+
+async function shutdown(signal) {
+    console.log(`收到 ${signal}，开始关闭服务`);
+    server.close();
+    await redisClient.quit();
+    process.exit(0);
+}
+
+process.once("SIGINT", () => shutdown("SIGINT"));
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+
+module.exports = app;

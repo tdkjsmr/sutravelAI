@@ -1,19 +1,21 @@
-/*这是Mysql的表配置*/ 
-const { Sequelize } = require('sequelize');
-const {datebase,userName,password,host} = require('./default').db
-const db = new Sequelize(datebase,userName , password, {
+const { Sequelize } = require("sequelize");
+const { database } = require("./default");
+
+const { database: databaseName, userName, password, host, port } = database.mysql;
+
+const db = new Sequelize(databaseName, userName, password, {
     host,
-    dialect: 'mysql',
+    port,
+    dialect: "mysql",
     logging: false,
-    define:{
-        freezeTableName: true,   //数据库禁止自动给表名加复数
-        timestamps:false
-         
+    define: {
+        freezeTableName: true,
+        timestamps: false,
     },
-    sync: {  //不会强制删除现有表并重新创建
-        force:false
-    }
 });
-  
-db.sync();//如果表不存在就创建
+
+db.sync({ alter: database.syncAlter }).catch((error) => {
+    console.error("MySQL 数据库初始化失败：", error.message);
+});
+
 module.exports = db;
