@@ -1,18 +1,19 @@
-/*这是MongoDB的表配置*/ 
-const { host } = require("@/config/default").datebase
-const mongoose = require("mongoose")
-mongoose.pluralize(null)  //使mongodb不在表名后加s
-const { Schema, model } = mongoose
+const { database } = require("@/config/default");
+const mongoose = require("mongoose");
 
-mongoose.connect(host)
-    .then(res => {
-    console.log("数据库连接成功")
+mongoose.pluralize(null);
+const { Schema, model } = mongoose;
+
+mongoose.connect(database.mongoUri)
+    .then(() => {
+        console.log("MongoDB 数据库连接成功");
     })
-    .catch(err => {
-        console.log(err)
-        console.log("数据库连接失败")
-    })
+    .catch((error) => {
+        console.error("MongoDB 数据库连接失败：", error.message);
+    });
 
 module.exports = {
-    Schema, model,mongoose
-    }
+    Schema,
+    model,
+    mongoose,
+};
